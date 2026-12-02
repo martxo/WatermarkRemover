@@ -256,6 +256,9 @@ public sealed class TransferPanelViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _qrImage, value);
     }
 
+    /// <summary>接收后的识别 / 改名 / 水印检测阶段提示，由 MainViewModel 调用。</summary>
+    public void ReportProcessing(string text) => StatusText = text;
+
     public string StatusText
     {
         get => _statusText;

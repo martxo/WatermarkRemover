@@ -54,19 +54,113 @@ public sealed partial class MainViewModel
     /// </summary>
     private async Task AddReceivedFileAsync(string path, long? receivedBytes)
     {
+        string directory = Path.GetDirectoryName(path) ?? string.Empty;
         string finalPath = path;
+        string? stagingDirectory = null;
         try
         {
-            finalPath = await _naming.TryRenameReceivedAsync(path).ConfigureAwait(true);
+            // 识别/改名期间把文件挪进隐藏临时目录：目标文件夹里没有半成品，手动用 WPS 也
+            // 找不到它；处理完成或失败立刻移回。移动失败（例如刚被占用）就退回原位处理。
+            try
+            {
+                stagingDirectory = Path.Combine(directory, ".wm-processing");
+                Directory.CreateDirectory(stagingDirectory);
+                File.SetAttributes(stagingDirectory, FileAttributes.Hidden);
+                string staged = Path.Combine(
+                    stagingDirectory, Guid.NewGuid().ToString("N") + Path.GetExtension(path));
+                File.Move(path, staged);
+                finalPath = staged;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Trace("手机传文件：无法移入临时目录，改在原位置处理", ex);
+                stagingDirectory = null;
+                finalPath = path;
+            }
+
+            Transfer.ReportProcessing($"正在识别「{Path.GetFileName(path)}」，可能需要几秒…");
+            try
+            {
+                finalPath = await _naming.TryRenameReceivedAsync(finalPath).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Trace("手机传文件：自动命名异常，保留原文件名", ex);
+            }
+
+            if (stagingDirectory is not null)
+            {
+                string target = OutputNameGenerator.FindAvailablePath(
+                    directory, Path.GetFileName(finalPath));
+                File.Move(finalPath, target);
+                finalPath = target;
+            }
+
+            Transfer.ReportProcessing(string.Equals(
+                Path.GetFileName(finalPath), Path.GetFileName(path), StringComparison.Ordinal)
+                ? $"未能识别名称，已保留：{Path.GetFileName(finalPath)}"
+                : $"已识别并命名：{Path.GetFileName(finalPath)}");
+
+            long bytes = receivedBytes ?? 0;
+            try { bytes = new FileInfo(finalPath).Length; } catch { /* best effort — size display only */ }
+            AddTransferJob(finalPath, bytes);
+            await OfferWatermarkRemovalAsync(finalPath).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
-            AppLog.Trace("手机传文件：自动命名异常，保留原文件名", ex);
+            AppLog.Trace("手机传文件：接收后的处理失败", ex);
+        }
+        finally
+        {
+            if (stagingDirectory is not null)
+            {
+                try
+                {
+                    if (Directory.Exists(stagingDirectory) &&
+                        !Directory.EnumerateFileSystemEntries(stagingDirectory).Any())
+                    {
+                        Directory.Delete(stagingDirectory);
+                    }
+                }
+                catch { /* best effort */ }
+            }
+        }
+    }
+
+    /// <summary>收到 PDF 后先做一次只读检测；发现有水印就询问并直接走现有去水印流程。</summary>
+    private async Task OfferWatermarkRemovalAsync(string path)
+    {
+        if (!path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) return;
+        WatermarkFeature? feature = _composition.Registry.Features
+            .OfType<WatermarkFeature>()
+            .FirstOrDefault();
+        if (feature is null) return;
+
+        Transfer.ReportProcessing($"正在检测「{Path.GetFileName(path)}」是否有水印…");
+        IReadOnlyList<WatermarkMark> marks = await Task.Run(() => feature.Detect(path))
+            .ConfigureAwait(true);
+        if (marks.Count == 0) return;
+
+        if (!_dialogs.ConfirmYesNo(
+                $"检测到「{Path.GetFileName(path)}」有 {marks.Count} 处水印，是否立即去水印？",
+                "检测到水印"))
+        {
+            return;
         }
 
-        long bytes = receivedBytes ?? 0;
-        try { bytes = new FileInfo(finalPath).Length; } catch { /* best effort — size display only */ }
-        AddTransferJob(finalPath, bytes);
+        if (IsBusy)
+        {
+            _dialogs.Warn("当前有任务正在处理，请稍后再试。", "去水印");
+            return;
+        }
+
+        var job = new FileJobViewModel(path, Settings.QuickSuffixes)
+        {
+            OwnerFeatureId = feature.Id,
+        };
+        WireJob(job);
+        Board.Add(job);
+        await ProcessJobsAsync(new[] { job }, feature).ConfigureAwait(true);
     }
 
     private void AddTransferJob(string path, long bytes)

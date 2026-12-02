@@ -51,6 +51,22 @@ public sealed class WatermarkFeature : IFeature
 
     public IReadOnlyList<string> InputExtensions => new[] { ".pdf" };
 
+    /// <summary>Detect-only pass (never writes): lets the phone-transfer flow tell the user a
+    /// received PDF carries a watermark and offer one-click removal. Failures mean "no mark".</summary>
+    public IReadOnlyList<WatermarkMark> Detect(string inputPath)
+    {
+        try
+        {
+            var raw = _source.Extract(inputPath);
+            var analysis = WatermarkProcessor.Analyze(raw);
+            return _strategies.SelectMany(strategy => strategy.Detect(analysis)).ToList();
+        }
+        catch
+        {
+            return Array.Empty<WatermarkMark>();
+        }
+    }
+
     public FeatureResult Run(string inputPath, FeatureContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
