@@ -21,6 +21,11 @@
   header h1 { font-size: 20px; }
   header .sub { color: var(--muted); font-size: 13px; }
   header .machine { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  button.alias {
+    padding: 4px 10px; border: 1px solid var(--line); background: var(--card);
+    border-radius: 8px; cursor: pointer; font-size: 12px; color: var(--muted);
+  }
+  button.alias:hover { border-color: var(--accent); color: var(--accent); }
   select, input[type=text] {
     padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px;
     background: var(--card); font-size: 13px; color: var(--text);
@@ -99,6 +104,7 @@
     <span class="sub" id="target"></span>
     <span class="sub" id="source"></span>
     <span class="machine">
+      <button type="button" class="alias" id="aliasBtn" style="display:none">设置备注</button>
       <span class="status" id="status"></span>
     </span>
   </header>
@@ -217,6 +223,13 @@ var groups = [];                 // [{ location, machines: [{ name, doc }] }]
 var selectedLocation = null;
 var selectedMachine = null;
 var activeTab = 'backup';
+var aliases = {};                // 机器名 → 备注（分公司），来自 data/aliases.json
+
+/** 显示名：有备注用备注，否则用机器名。 */
+function machineLabel(name) {
+  var alias = aliases[name];
+  return alias && String(alias).trim() ? String(alias).trim() : name;
+}
 
 var CARRIER_WORDS = ['移动', '联通', '电信', '铁通', '广电', '教育网', '鹏博士', '长城宽带',
                      'Chinanet', 'CNC', 'UNICOM', 'CMNET'];
@@ -292,6 +305,46 @@ function currentMachine() {
   return null;
 }
 
+/** 页头“设置备注”按钮：只对当前选中的这台电脑生效。 */
+function updateAliasButton() {
+  var btn = $('aliasBtn');
+  var machine = activeTab === 'backup' ? currentMachine() : null;
+  if (!machine) {
+    btn.style.display = 'none';
+    btn.onclick = null;
+    return;
+  }
+
+  btn.style.display = '';
+  btn.textContent = aliases[machine.name] ? '修改备注' : '设置备注';
+  btn.onclick = function () {
+    var current = currentMachine();
+    if (!current) return;
+    var value = window.prompt(
+      '设置这台电脑的备注（分公司，例如：华和）。留空表示清除备注。',
+      aliases[current.name] || '');
+    if (value === null) return;
+    saveAlias(current.name, value.trim());
+  };
+}
+
+function saveAlias(machine, alias) {
+  fetch('aliases', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: machine, alias: alias })
+  }).then(function (r) {
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  }).then(function (map) {
+    aliases = (map && typeof map === 'object' && !Array.isArray(map)) ? map : {};
+    renderAll();
+    setStatus('备注已保存');
+  }).catch(function () {
+    setStatus('备注保存失败', true);
+  });
+}
+
 /** 同一地址下有多台设备时，地址下方再出现一排设备 tab；只有一台就不占行。 */
 function renderDeviceTabs() {
   var nav = $('deviceTabs');
@@ -306,7 +359,8 @@ function renderDeviceTabs() {
   group.machines.forEach(function (machine) {
     var tab = document.createElement('div');
     tab.className = 'tab' + (machine.name === selectedMachine ? ' active' : '');
-    tab.textContent = machine.name;
+    tab.textContent = machineLabel(machine.name);
+    tab.title = machine.name;
     tab.onclick = function () {
       selectedMachine = machine.name;
       renderAll();
@@ -326,9 +380,11 @@ function renderAll() {
     $('source').textContent = '';
     $('target').title = '';
     $('source').title = '';
+    updateAliasButton();
     return;
   }
 
+  updateAliasButton();
   var machine = currentMachine();
   if (machine) {
     render(machine.doc);
@@ -373,7 +429,10 @@ function render(doc) {
   var ip = doc.clientIp || doc.publicIp || '';
   var loc = doc.ipLocation || '';
   var src = [];
-  if (dev) src.push('设备 ' + dev);
+  if (dev) {
+    var devLabel = machineLabel(dev);
+    src.push(devLabel === dev ? '设备 ' + dev : '设备 ' + devLabel + '（' + dev + '）');
+  }
   if (ip) src.push('IP ' + ip + (loc ? '（' + loc + '）' : ''));
   $('source').textContent = src.join(' · ');
   var devTitle = [];
@@ -444,14 +503,25 @@ function render(doc) {
   renderDays(byDay, today);
 }
 
+/** 排序用时间：已上传取最后上传时间；待上传/未上传取文件的最后修改时间。 */
+function fileTimestamp(f) {
+  var raw = f.uploaded ? f.lastSuccessUtc : (f.lastWriteUtc || f.lastSuccessUtc);
+  var ms = Date.parse(raw || '');
+  return isNaN(ms) ? 0 : ms;
+}
+
 function renderTable() {
   var q = $('q').value.trim().toLowerCase();
   var rank = { pending: 0, waiting: 1, uploaded: 2 };
   var rows = currentFiles.filter(function (f) {
     return !q || f.path.toLowerCase().indexOf(q) >= 0;
   }).sort(function (a, b) {
+    // 先按状态分组（未上传的在最上面，方便处理），组内严格按时间从新到旧；
+    // 文件名只作为同一秒内的稳定兜底，不再让字母序打乱上传时间。
     var diff = rank[fileStatus(a)] - rank[fileStatus(b)];
     if (diff !== 0) return diff;
+    var timeDiff = fileTimestamp(b) - fileTimestamp(a);
+    if (timeDiff !== 0) return timeDiff;
     return a.path.localeCompare(b.path, 'zh-CN');
   });
 
@@ -514,9 +584,17 @@ function renderEmpty() {
 function refresh(showLoading) {
   if (showLoading) setStatus('加载中…');
 
-  fetch('data/index.json', { cache: 'no-store' })
-    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(function (idx) {
+  Promise.all([
+    fetch('data/index.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }),
+    // 备注文件由服务端写入；文件还不存在时按“无备注”处理。
+    fetch('data/aliases.json', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .catch(function () { return {}; })
+  ])
+    .then(function (res) {
+      var idx = res[0];
+      aliases = (res[1] && typeof res[1] === 'object' && !Array.isArray(res[1])) ? res[1] : {};
       var names = Object.keys((idx && idx.machines) || {}).sort();
       if (names.length === 0) throw new Error('empty');
       return Promise.all(names.map(function (name) {
@@ -543,7 +621,8 @@ function refresh(showLoading) {
       groups = order.sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); })
         .map(function (location) {
           byLocation[location].machines.sort(function (a, b) {
-            return a.name.localeCompare(b.name, 'zh-CN');
+            var byLabel = machineLabel(a.name).localeCompare(machineLabel(b.name), 'zh-CN');
+            return byLabel !== 0 ? byLabel : a.name.localeCompare(b.name);
           });
           return byLocation[location];
         });

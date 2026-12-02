@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, 'web')
 DATA_DIR = os.path.join(WEB, 'data')
+ALIAS_FILE = os.path.join(DATA_DIR, 'aliases.json')
 CREDIT_DB = os.path.join(WEB, 'credit.db')
 TOKEN = 'wmbs-c850bb13004d426667a02d65bf824e0e'
 PORT = 8787
@@ -33,6 +34,16 @@ def atomic_write(path: str, text: str) -> None:
     with open(tmp, 'w', encoding='utf-8') as f:
         f.write(text)
     os.replace(tmp, path)
+
+
+def read_aliases() -> dict:
+    """机器名 → 备注（分公司）。文件不存在或损坏时按无备注处理。"""
+    try:
+        with open(ALIAS_FILE, encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
 
 
 def atomic_write_bytes(path: str, data: bytes) -> None:
@@ -127,13 +138,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if self.headers.get('X-Push-Token') != TOKEN:
-            self._json(403, {'ok': False, 'error': 'forbidden'})
-            return
         try:
             length = int(self.headers.get('Content-Length', '0'))
         except ValueError:
             length = 0
+
+        # 备注由页面直接保存（内网页面，不带客户端推送令牌）。
+        if path == '/aliases':
+            self._handle_alias(length)
+            return
+
+        if self.headers.get('X-Push-Token') != TOKEN:
+            self._json(403, {'ok': False, 'error': 'forbidden'})
+            return
 
         if path == '/push':
             if length <= 0 or length > MAX_BODY:
@@ -190,6 +207,34 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {'ok': False, 'error': str(e)[:200]})
             return
         self._json(404, {'ok': False, 'error': 'not found'})
+
+    def _handle_alias(self, length: int) -> None:
+        if length <= 0 or length > 8192:
+            self._json(413, {'ok': False, 'error': 'body too large'})
+            return
+        raw = self.rfile.read(length)
+        try:
+            doc = json.loads(raw.decode('utf-8'))
+        except Exception:
+            self._json(400, {'ok': False, 'error': 'bad json'})
+            return
+
+        machine = ''.join(
+            c for c in str(doc.get('machine', ''))
+            if c.isalnum() or c in '-_')[:64]
+        if not machine:
+            self._json(400, {'ok': False, 'error': 'bad machine'})
+            return
+
+        # 同一台机器一个备注；留空即删除。
+        alias = str(doc.get('alias', '')).strip()[:40]
+        mapping = read_aliases()
+        if alias:
+            mapping[machine] = alias
+        else:
+            mapping.pop(machine, None)
+        atomic_write(ALIAS_FILE, json.dumps(mapping, ensure_ascii=False))
+        self._json(200, mapping)
 
     def _json(self, code: int, obj) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode('utf-8')
