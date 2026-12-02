@@ -2103,17 +2103,65 @@
                                                 </Button.Style>
                                             </Button>
 
-                                            <!-- Per-page rotation: check all / odd / even /
-                                                 any pages, press 旋转 (90° per press) and save
-                                                 the batch in one write. -->
-                                            <Button Command="{Binding Strip.RotatePagesCommand}"
-                                                    Content="摆正"
-                                                    Style="{StaticResource SmallButton}"
-                                                    ToolTipService.ShowOnDisabled="True"
-                                                    ToolTip="选择页面旋转：可全选、多选、奇数页、偶数页，一次保存"
-                                                    FontSize="11"
+                                            <!-- 批量处理时的可见进度：识别/拼版是耗时操作，
+                                                 不给指示用户会以为没响应 -->
+                                            <ProgressBar Width="46" Height="4"
+                                                         IsIndeterminate="True"
+                                                         Margin="0,8,0,2"
+                                                         Foreground="{StaticResource AccentBrush}"
+                                                         ToolTip="正在处理卡片页…"
+                                                         Visibility="{Binding Strip.IsComposingIdCards, Converter={StaticResource BoolToVis}}"/>
+
+                                            <!-- 页面批量操作收进右上角 ⋯：摆正、身份证拼版；
+                                                 后续新增操作直接往菜单里加，不再堆按钮 -->
+                                            <Button Style="{StaticResource SmallButton}"
+                                                    FontFamily="Segoe MDL2 Assets"
+                                                    FontSize="13"
                                                     Padding="4,2"
                                                     Margin="0,6,0,0"
+                                                    Content="&#xE712;"
+                                                    ToolTip="更多页面操作：摆正、身份证拼版"
+                                                    Click="OnPdfPageMenuClick"
+                                                    Focusable="False">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu Placement="Bottom">
+                                                        <MenuItem Header="摆正页面…"
+                                                                  Command="{Binding Strip.RotatePagesCommand}"
+                                                                  ToolTip="全选/多选/奇数/偶数页，一次旋转并保存"/>
+                                                        <MenuItem Header="身份证拼版"
+                                                                  Command="{Binding Strip.ComposeIdCardsCommand}"
+                                                                  ToolTip="勾选身份证或银行卡正反面后生成原件大小的 A4 拼版页；未勾选时处理当前大图页（原页保留）"/>
+                                                        <MenuItem Header="按证件实际尺寸">
+                                                            <MenuItem Header="结婚证（128×188mm）"
+                                                                      Command="{Binding Strip.ComposeMarriageCertificateCommand}"
+                                                                      ToolTip="按原件尺寸缩放并居中放回 A4；未勾选时处理当前大图页（原页保留）"/>
+                                                            <MenuItem Header="户口本（143×210mm）"
+                                                                      Command="{Binding Strip.ComposeHouseholdRegisterCommand}"
+                                                                      ToolTip="按展开两页规格缩放并居中放回 A4；未勾选时处理当前大图页（原页保留）"/>
+                                                        </MenuItem>
+                                                        <Separator/>
+                                                        <MenuItem Header="导出勾选页为新 PDF…"
+                                                                  Click="OnStripExportPagesClick"
+                                                                  ToolTip="把勾选的页另存为独立 PDF；未勾选时导出当前大图页，当前文档不变"/>
+                                                        <MenuItem Header="复制勾选页"
+                                                                  Command="{Binding Strip.CopyMarkedPagesCommand}"
+                                                                  ToolTip="把勾选的页复制到软件内剪贴板；未勾选时复制当前大图页，另一份 PDF 的 ⋯ 菜单里可粘贴"/>
+                                                        <MenuItem Header="粘贴复制的页"
+                                                                  Command="{Binding Strip.PastePagesCommand}"
+                                                                  ToolTip="把复制的页插到当前显示页之后"/>
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                            </Button>
+
+                                            <!-- 与扫描预览一致的 ＋：把另一个 PDF 插到最后一页之后 -->
+                                            <Button Style="{StaticResource SmallButton}"
+                                                    FontFamily="Segoe MDL2 Assets"
+                                                    FontSize="12"
+                                                    Padding="4,2"
+                                                    Margin="0,6,0,0"
+                                                    Content="&#xE710;"
+                                                    ToolTip="插入 PDF 文件到最后一页之后"
+                                                    Click="OnInsertPdfAtEndClick"
                                                     Focusable="False"/>
                                             <!-- Appends a fresh scan after the LAST page. It lives
                                                  here, outside the wrap panel, on purpose: as a

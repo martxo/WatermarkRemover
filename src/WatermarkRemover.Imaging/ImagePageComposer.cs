@@ -204,7 +204,104 @@ public static class ImagePageComposer
     /// turned 90° first (ID cards are always landscape); whichever image does not fill the card
     /// box is centred in it, so the printed outline is exactly the real card size.
     /// </summary>
-    private static byte[] ComposeIdCardA4(IReadOnlyList<SKBitmap> images)
+    /// <summary>
+    /// Places one photographed document at its real-world millimetres, centred on an A4 sheet at
+    /// 300 dpi. Used for certificates (结婚证、户口本) whose phone scan otherwise prints larger
+    /// or smaller than the original; the A4 page size itself never changes.
+    /// </summary>
+    public static byte[] ComposeAtSize(byte[] image, double widthMm, double heightMm)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthMm);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightMm);
+
+        SKBitmap bitmap = SKBitmap.Decode(image)
+            ?? throw new InvalidOperationException("图片无法解码，可能格式不受支持");
+        try
+        {
+            return ComposeAtSize(bitmap, widthMm, heightMm);
+        }
+        finally
+        {
+            bitmap.Dispose();
+        }
+    }
+
+    private static byte[] ComposeAtSize(SKBitmap image, double widthMm, double heightMm)
+    {
+        int boxWidth = Math.Max(1, (int)Math.Round(widthMm * PixelsPerMm));
+        int boxHeight = Math.Max(1, (int)Math.Round(heightMm * PixelsPerMm));
+
+        // Turn a sideways photograph upright when that matches the document's real orientation.
+        bool rotate = ShouldRotate(image, boxWidth, boxHeight);
+        int sourceWidth = rotate ? image.Height : image.Width;
+        int sourceHeight = rotate ? image.Width : image.Height;
+
+        // Contain, never stretch: the printed outline stays at the real size even if the scan's
+        // aspect is slightly off after cropping.
+        double fit = Math.Min(boxWidth / (double)sourceWidth, boxHeight / (double)sourceHeight);
+        int drawWidth = Math.Max(1, (int)Math.Round(sourceWidth * fit));
+        int drawHeight = Math.Max(1, (int)Math.Round(sourceHeight * fit));
+        int left = (A4WidthPx - drawWidth) / 2;
+        int top = (A4HeightPx - drawHeight) / 2;
+
+        using var canvasBitmap = new SKBitmap(new SKImageInfo(
+            A4WidthPx, A4HeightPx, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(canvasBitmap))
+        {
+            canvas.Clear(SKColors.White);
+            if (!rotate)
+            {
+                using SKBitmap scaled = ScaleTo(image, drawWidth, drawHeight);
+                canvas.DrawBitmap(scaled, left, top);
+            }
+            else
+            {
+                using SKBitmap rotated = ScaleTo(image, drawHeight, drawWidth);
+                canvas.Save();
+                canvas.Translate(left + drawWidth, top);
+                canvas.RotateDegrees(90);
+                canvas.DrawBitmap(rotated, 0, 0);
+                canvas.Restore();
+            }
+        }
+
+        return EncodeJpeg(canvasBitmap);
+    }
+
+    private static bool ShouldRotate(SKBitmap image, int boxWidth, int boxHeight)
+    {
+        double boxAspect = boxWidth / (double)boxHeight;
+        double direct = Math.Abs(image.Width / (double)image.Height - boxAspect);
+        double rotated = Math.Abs(image.Height / (double)image.Width - boxAspect);
+        return rotated + 0.05 < direct;
+    }
+
+    /// <summary>One A4 sheet from a single side (the other may be null): the PDF page composer
+    /// uses this when a person's pair is incomplete.</summary>
+    public static byte[] ComposeIdCardPage(byte[]? front, byte[]? back)
+    {
+        SKBitmap? frontBitmap = null;
+        SKBitmap? backBitmap = null;
+        try
+        {
+            if (front is not null) frontBitmap = SKBitmap.Decode(front);
+            if (back is not null) backBitmap = SKBitmap.Decode(back);
+            return ComposeIdCardSheet(frontBitmap, backBitmap);
+        }
+        finally
+        {
+            frontBitmap?.Dispose();
+            backBitmap?.Dispose();
+        }
+    }
+
+    private static byte[] ComposeIdCardA4(IReadOnlyList<SKBitmap> images) =>
+        ComposeIdCardSheet(
+            images.Count > 0 ? images[0] : null,
+            images.Count > 1 ? images[1] : null);
+
+    private static byte[] ComposeIdCardSheet(SKBitmap? front, SKBitmap? back)
     {
         int cardWidth = (int)Math.Round(IdCardWidthMm * PixelsPerMm);
         int cardHeight = (int)Math.Round(IdCardHeightMm * PixelsPerMm);
@@ -215,14 +312,15 @@ public static class ImagePageComposer
             (int)Math.Round(BackTopMm * PixelsPerMm),
         };
 
+        SKBitmap?[] images = { front, back };
         using var canvasBitmap = new SKBitmap(new SKImageInfo(
             A4WidthPx, A4HeightPx, SKColorType.Bgra8888, SKAlphaType.Premul));
         using (var canvas = new SKCanvas(canvasBitmap))
         {
             canvas.Clear(SKColors.White);
-            for (int i = 0; i < images.Count && i < tops.Length; i++)
+            for (int i = 0; i < images.Length; i++)
             {
-                SKBitmap image = images[i];
+                if (images[i] is not { } image) continue;
                 bool rotate = image.Height > image.Width;
                 int sourceWidth = rotate ? image.Height : image.Width;
                 int sourceHeight = rotate ? image.Width : image.Height;

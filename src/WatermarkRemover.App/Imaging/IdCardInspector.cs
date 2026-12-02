@@ -9,6 +9,10 @@ namespace WatermarkRemover.App.Imaging;
 /// automatic link flow only composes without asking when this is true).</summary>
 public sealed record IdCardPlan(IReadOnlyList<byte[]> OrderedImages, string? Name, bool LooksLikeIdCard);
 
+/// <summary>One photo's OCR verdict: the 姓名 (if readable), which side it is, and whether the
+/// text proves it carries an ID number. Shared by the phone flow and the PDF page composer.</summary>
+public sealed record IdCardFace(string? Name, bool IsFront, bool IsBack, bool HasCitizenId);
+
 /// <summary>
 /// Reads a pair of ID-card photos with the shared OCR engine: the front carries 姓名 and
 /// 公民身份号码, the back carries 签发机关 / 有效期限. That is enough to put the front first and
@@ -33,23 +37,27 @@ public static class IdCardInspector
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(engine);
 
-        var faces = new List<Face>(images.Count);
+        var faces = new List<IdCardFace>(images.Count);
         foreach (byte[] image in images)
         {
-            IReadOnlyList<string> lines;
+            IdCardFace face;
             try
             {
-                lines = await engine.RecognizeAsync(Prepare(image)).ConfigureAwait(false);
+                face = await AnalyzeAsync(image, engine, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 // Recognition is an optimisation, not a prerequisite — an engine hiccup keeps
                 // the original order and the title-based name.
                 AppLog.Warn($"身份证识别失败，保留原顺序：{ex.Message}");
-                lines = Array.Empty<string>();
+                face = new IdCardFace(null, false, false, false);
             }
 
-            faces.Add(new Face(lines));
+            faces.Add(face);
             cancellationToken.ThrowIfCancellationRequested();
         }
 
@@ -121,52 +129,55 @@ public static class IdCardInspector
         }
     }
 
-    /// <summary>Per-photo OCR verdicts, computed once.</summary>
-    private sealed class Face
+    /// <summary>One photo → OCR → name/side verdict. Public so the PDF composer can classify
+    /// each selected page without re-running the pair logic.</summary>
+    public static async Task<IdCardFace> AnalyzeAsync(
+        byte[] image,
+        IOcrEngine engine,
+        CancellationToken cancellationToken = default)
     {
-        public Face(IReadOnlyList<string> lines)
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(engine);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IReadOnlyList<string> lines = await engine.RecognizeAsync(Prepare(image)).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Analyze(lines);
+    }
+
+    private static IdCardFace Analyze(IReadOnlyList<string> lines)
+    {
+        var norms = lines.Select(Normalize).Where(n => n.Length > 0).ToList();
+        string? name = norms.Select(ExtractInlineName).FirstOrDefault(n => n is not null)
+            ?? ReadNameFromFollowingLine(norms);
+
+        bool backMarker = norms.Any(n => n.Contains("签发机关", StringComparison.Ordinal) ||
+                                         n.Contains("有效期限", StringComparison.Ordinal));
+        bool hasCitizenId = norms.Any(n => n.Contains("公民身份号码", StringComparison.Ordinal));
+        bool frontMarker = hasCitizenId ||
+                           (name is not null && norms.Any(n =>
+                               n.Contains("性别", StringComparison.Ordinal) ||
+                               n.Contains("民族", StringComparison.Ordinal) ||
+                               n.Contains("出生", StringComparison.Ordinal) ||
+                               n.Contains("住址", StringComparison.Ordinal)));
+
+        return new IdCardFace(name, frontMarker, backMarker && !frontMarker, hasCitizenId);
+    }
+
+    private static string? ReadNameFromFollowingLine(IReadOnlyList<string> norms)
+    {
+        for (int i = 0; i < norms.Count; i++)
         {
-            var norms = lines.Select(Normalize).Where(n => n.Length > 0).ToList();
-            Name = norms.Select(ExtractInlineName).FirstOrDefault(n => n is not null)
-                ?? ReadNameFromFollowingLine(norms);
+            if (!norms[i].StartsWith("姓名", StringComparison.Ordinal)) continue;
 
-            bool backMarker = norms.Any(n => n.Contains("签发机关", StringComparison.Ordinal) ||
-                                             n.Contains("有效期限", StringComparison.Ordinal));
-            HasCitizenId = norms.Any(n => n.Contains("公民身份号码", StringComparison.Ordinal));
-            bool frontMarker = HasCitizenId ||
-                               (Name is not null && norms.Any(n =>
-                                   n.Contains("性别", StringComparison.Ordinal) ||
-                                   n.Contains("民族", StringComparison.Ordinal) ||
-                                   n.Contains("出生", StringComparison.Ordinal) ||
-                                   n.Contains("住址", StringComparison.Ordinal)));
-
-            IsBack = backMarker && !frontMarker;
-            IsFront = frontMarker;
-        }
-
-        public bool IsBack { get; }
-
-        public bool IsFront { get; }
-
-        public bool HasCitizenId { get; }
-
-        public string? Name { get; }
-
-        private static string? ReadNameFromFollowingLine(IReadOnlyList<string> norms)
-        {
-            for (int i = 0; i < norms.Count; i++)
+            // The value may have been OCR'd as its own line right below the label.
+            for (int j = i + 1; j <= Math.Min(i + 2, norms.Count - 1); j++)
             {
-                if (!norms[i].StartsWith("姓名", StringComparison.Ordinal)) continue;
-
-                // The value may have been OCR'd as its own line right below the label.
-                for (int j = i + 1; j <= Math.Min(i + 2, norms.Count - 1); j++)
-                {
-                    if (IsLikelyName(norms[j])) return norms[j];
-                }
-                break;
+                if (IsLikelyName(norms[j])) return norms[j];
             }
-            return null;
+            break;
         }
+        return null;
     }
 
     /// <summary>Whitespace- and colon-free form of an OCR line.</summary>

@@ -18,10 +18,13 @@ public static class JpegPdfAssembler
 
     /// <param name="title">Document metadata title (may be empty).</param>
     /// <param name="jpegPages">One complete JPEG stream per page, in page order.</param>
-    public static byte[] Build(string title, IReadOnlyList<byte[]> jpegPages)
+    /// <param name="dpi">Resolution the pixels were captured at; drives the physical page size.
+    /// Cropped pages rendered at 200 dpi pass 200 so their millimetres stay true.</param>
+    public static byte[] Build(string title, IReadOnlyList<byte[]> jpegPages, double dpi = DefaultDpi)
     {
         ArgumentNullException.ThrowIfNull(jpegPages);
         if (jpegPages.Count == 0) throw new ArgumentException("没有可写入的页面", nameof(jpegPages));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dpi);
 
         PdfSharpRuntime.EnsureInitialized();
 
@@ -37,8 +40,8 @@ public static class JpegPdfAssembler
                 3 => "/DeviceRGB",
                 _ => throw new InvalidOperationException($"不支持的 JPEG 颜色分量数：{components}"),
             };
-            double widthPt = widthPx * 72.0 / DefaultDpi;
-            double heightPt = heightPx * 72.0 / DefaultDpi;
+            double widthPt = widthPx * 72.0 / dpi;
+            double heightPt = heightPx * 72.0 / dpi;
 
             var page = pdf.AddPage();
             page.Width = XUnit.FromPoint(widthPt);

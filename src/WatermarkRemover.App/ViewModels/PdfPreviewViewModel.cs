@@ -1,4 +1,4 @@
-﻿﻿using System.Collections.ObjectModel;
+﻿﻿﻿﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Input;
@@ -227,6 +227,29 @@ public sealed partial class PdfPreviewViewModel : ObservableObject
         AppendScanCommand = new RelayCommand(
             () => _ = InsertScanAfterAsync(PageCount - 1),
             () => _scanProvider is not null && !IsRotating && !IsOrienting && PageCount > 0);
+
+        // 身份证拼版：勾选缩略图上的页，生成原件大小的 A4 拼版页插到选中页之后。
+        ComposeIdCardsCommand = new RelayCommand(
+            () => _ = ComposeIdCardsAsync(),
+            () => !IsRotating && !IsOrienting && !IsAnnotating &&
+                  _ocrEngine is not null && PageCount > 0);
+
+        // 跨文件页复制：勾选的页暂存成临时 PDF，另一份文件的 ⋯ 菜单里粘贴。
+        CopyMarkedPagesCommand = new RelayCommand(
+            () => _ = CopyMarkedPagesAsync(),
+            () => !IsRotating && !IsOrienting && !IsAnnotating && PageCount > 0);
+        PastePagesCommand = new RelayCommand(
+            () => _ = PastePagesAsync(),
+            () => PdfPageClipboard.HasPages && !IsRotating && !IsOrienting && !IsAnnotating &&
+                  PageCount > 0);
+
+        // 按原件实际毫米尺寸摆放：结婚证、户口本（纯几何，不依赖文字识别）。
+        ComposeMarriageCertificateCommand = new RelayCommand(
+            () => _ = ComposeMarriageCertificateAsync(),
+            () => !IsRotating && !IsOrienting && !IsAnnotating && PageCount > 0);
+        ComposeHouseholdRegisterCommand = new RelayCommand(
+            () => _ = ComposeHouseholdRegisterAsync(),
+            () => !IsRotating && !IsOrienting && !IsAnnotating && PageCount > 0);
 
         // 标注（阶段 2）：进入/退出 + 三档保存。会话的事件转播给宿主（视图）。
         ToggleAnnotationCommand = new RelayCommand(() => ToggleAnnotation());

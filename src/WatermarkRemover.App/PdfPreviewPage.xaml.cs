@@ -311,6 +311,52 @@ public partial class PdfPreviewPage : UserControl
         menu.IsOpen = true;
     }
 
+    /// <summary>裁剪当前页：弹窗里可放大，拖框选择要保留的区域。</summary>
+    private async void OnCropPageClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PdfPreviewViewModel viewModel || viewModel.CurrentImage is null)
+        {
+            return;
+        }
+
+        var dialog = new CropPageDialog(viewModel.CurrentImage)
+        {
+            Owner = Window.GetWindow(this),
+        };
+        if (dialog.ShowDialog() != true || dialog.SelectedNormalizedRect is not { } rect) return;
+        await viewModel.CropCurrentPageAsync(rect);
+    }
+
+    /// <summary>把勾选页另存为一个独立 PDF。</summary>
+    private async void OnExportMarkedPagesClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not PdfPreviewViewModel viewModel) return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "导出勾选页",
+            Filter = "PDF 文件|*.pdf",
+            FileName = Path.GetFileNameWithoutExtension(viewModel.FilePath) + "_勾选页.pdf",
+            InitialDirectory = Path.GetDirectoryName(viewModel.FilePath),
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            await viewModel.ExportMarkedPagesAsync(dialog.FileName);
+        }
+    }
+
+    /// <summary>页面操作 ⋯：ContextMenu 不在可视树里，命令绑定需要手工补 DataContext。</summary>
+    private void OnPageMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.DataContext = DataContext;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        // 剪贴板由其他预览页更新：打开菜单时刷新“粘贴”可用状态。
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        menu.IsOpen = true;
+    }
+
     private void OnExportImagePdfClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not PdfPreviewViewModel vm) return;

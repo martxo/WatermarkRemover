@@ -1,4 +1,4 @@
-﻿﻿using System.IO;
+﻿﻿﻿﻿using System.IO;
 using WatermarkRemover.App.Logging;
 using WatermarkRemover.Core.Logging;
 using WatermarkRemover.Pdf;
@@ -121,7 +121,8 @@ public sealed partial class PdfPreviewViewModel
     /// 「插入文件」：把另一个 PDF 的页插到当前页之后，一次写盘。与插入扫描页共用同一套收尾
     /// （安全写盘、新页方向校正、条带增量刷新），区别只在来源是用户选的文件、且用完后原地保留。
     /// </summary>
-    internal async Task InsertFileAfterAsync(int insertAfterIndex, string sourcePdfPath)
+    internal async Task InsertFileAfterAsync(
+        int insertAfterIndex, string sourcePdfPath, string? displayName = null)
     {
         if (IsCancelled || IsRotating || IsOrienting) return;
         if (insertAfterIndex < -1 || insertAfterIndex >= PageCount) return;
@@ -141,12 +142,13 @@ public sealed partial class PdfPreviewViewModel
             return;
         }
 
+        string label = displayName ?? Path.GetFileName(sourcePdfPath);
         string slot = insertAfterIndex < 0 ? "开头" : $"第 {insertAfterIndex + 1} 页后";
         using var op = AppLog.BeginOperation(
-            LogCategory.Preview, "插入文件页", $"{slot} / {Path.GetFileName(sourcePdfPath)}");
+            LogCategory.Preview, "插入文件页", $"{slot} / {label}");
 
         IsRotating = true;
-        StatusText = $"正在插入 {Path.GetFileName(sourcePdfPath)}…";
+        StatusText = $"正在插入 {label}…";
         try
         {
             PdfInsertResult? insert = await InsertWhenUnlockedAsync(insertAfterIndex, sourcePdfPath, op)
@@ -160,7 +162,7 @@ public sealed partial class PdfPreviewViewModel
             int added = insert.AddedPages;
             if (added == 0)
             {
-                StatusText = $"{Path.GetFileName(sourcePdfPath)} 里没有可插入的页。";
+                StatusText = $"{label} 里没有可插入的页。";
                 op.Complete("源文件无页面，未插入");
                 return;
             }
@@ -185,7 +187,7 @@ public sealed partial class PdfPreviewViewModel
 
             if (StatusText.Length == 0)
             {
-                StatusText = $"已从 {Path.GetFileName(sourcePdfPath)} 插入 {added} 页。";
+                StatusText = $"已从 {label} 插入 {added} 页。";
             }
             op.Complete($"{slot}新增 {added} 页，共 {PageCount} 页");
         }
@@ -196,7 +198,7 @@ public sealed partial class PdfPreviewViewModel
         }
         catch (Exception ex)
         {
-            op.Fail($"插入文件失败：{Path.GetFileName(sourcePdfPath)}", ex);
+            op.Fail($"插入文件失败：{label}", ex);
             if (!IsCancelled) StatusText = $"插入文件失败：{ex.Message}";
         }
         finally

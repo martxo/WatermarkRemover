@@ -30,6 +30,7 @@ public sealed partial class PdfPreviewViewModel
         }
         SyncThumbnailSelection();
         RebuildStripItems();
+        OnMarkedChanged();
     }
 
     /// <summary>Rotates a seed by the quarter turns the scan already baked into that page.

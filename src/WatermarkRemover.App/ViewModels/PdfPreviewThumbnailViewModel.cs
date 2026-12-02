@@ -14,6 +14,7 @@ public sealed class PdfPreviewThumbnailViewModel : ObservableObject
     private readonly PdfPreviewViewModel _owner;
     private ImageSource? _image;
     private bool _isSelected;
+    private bool _isMarked;
     private double _aspect = PdfPreviewViewModel.BaseTileWidth / PdfPreviewViewModel.BaseTileHeight;
 
     public PdfPreviewThumbnailViewModel(PdfPreviewViewModel owner, int index)
@@ -61,6 +62,25 @@ public sealed class PdfPreviewThumbnailViewModel : ObservableObject
     {
         get => _isSelected;
         internal set => SetProperty(ref _isSelected, value);
+    }
+
+    /// <summary>Ticked for the 身份证拼版 batch. Separate from <see cref="IsSelected"/>: the
+    /// accent ring follows the page on screen, while marks survive paging.</summary>
+    public bool IsMarked
+    {
+        get => _isMarked;
+        set
+        {
+            if (SetProperty(ref _isMarked, value)) _owner.OnMarkedChanged();
+        }
+    }
+
+    /// <summary>Owner side: drops the mark without re-notifying (a whole-batch clear).</summary>
+    internal void ResetMark()
+    {
+        if (!_isMarked) return;
+        _isMarked = false;
+        OnPropertyChanged(nameof(IsMarked));
     }
 
     /// <summary>

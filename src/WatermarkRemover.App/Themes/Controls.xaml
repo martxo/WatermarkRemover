@@ -370,6 +370,16 @@
                 </Grid>
             </Button>
 
+            <!-- 身份证拼版：勾选这一页参与批量拼版。Sibling of the click surface so ticking
+                 never also opens the viewer; the ring still follows the page on screen. -->
+            <CheckBox Panel.ZIndex="3"
+                      HorizontalAlignment="Left"
+                      VerticalAlignment="Bottom"
+                      Margin="4,0,0,4"
+                      IsChecked="{Binding IsMarked, Mode=TwoWay}"
+                      ToolTip="勾选参与身份证拼版"
+                      Focusable="False"/>
+
             <!-- accent ring on the page currently on screen -->
             <Border BorderBrush="{StaticResource AccentBrush}"
                     BorderThickness="2"

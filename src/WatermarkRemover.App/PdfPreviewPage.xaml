@@ -110,18 +110,54 @@
                             Click="OnFitClick" Margin="0,0,6,0"
                             ToolTip="把整页放进窗口（0）"/>
                     <Button Content="1:1" Style="{StaticResource SmallButton}"
-                            Click="OnActualSizeClick" Margin="0,0,10,0"
+                            Click="OnActualSizeClick" Margin="0,0,6,0"
                             ToolTip="原始大小（1）"/>
+                    <!-- 放大查看后手动框选：把页面内的图片按框选区域裁出新页 -->
+                    <Button Content="裁剪" Style="{StaticResource SmallButton}"
+                            Click="OnCropPageClick" Margin="0,0,10,0"
+                            ToolTip="打开裁剪窗口：滚轮放大后框选要保留的图片区域，A4 纸大小不变，区域外留白，插入当前页之后（原页保留）"/>
                     <!-- 标注入口：进入后工具条浮出；保存默认「保留原文 + 叠加批注」 -->
                     <Button Content="{Binding AnnotationButtonText}"
                             Style="{StaticResource SmallButton}"
                             Command="{Binding ToggleAnnotationCommand}" Margin="0,0,8,0"
                             ToolTip="在当前页上标注/打码；保存默认保留原文，文本仍可检索（M）"/>
-                    <Button Content="插入文件"
-                            Style="{StaticResource SmallButton}"
-                            Click="OnInsertFileClick"
+                    <!-- 页面级操作收进 ⋯ 菜单：身份证拼版、插入文件，后续新增操作直接加进来 -->
+                    <Button Style="{StaticResource SmallButton}"
+                            FontFamily="Segoe MDL2 Assets"
+                            FontSize="13"
+                            Content="&#xE712;"
+                            Click="OnPageMenuClick"
                             Margin="0,0,8,0"
-                            ToolTip="选择另一个 PDF，把它的页插到当前页之后"/>
+                            ToolTip="更多页面操作：身份证拼版、插入文件">
+                        <Button.ContextMenu>
+                            <ContextMenu Placement="Bottom">
+                                <MenuItem Header="身份证拼版"
+                                          Command="{Binding ComposeIdCardsCommand}"
+                                          ToolTip="勾选身份证或银行卡正反面页生成 85.6×54mm 的 A4 拼版页；未勾选时直接处理当前大图页（原页保留）"/>
+                                <MenuItem Header="插入文件…"
+                                          Click="OnInsertFileClick"
+                                          ToolTip="选择另一个 PDF，把它的页插到当前页之后"/>
+                                <MenuItem Header="按证件实际尺寸">
+                                    <MenuItem Header="结婚证（128×188mm）"
+                                              Command="{Binding ComposeMarriageCertificateCommand}"
+                                              ToolTip="按原件尺寸缩放并居中放回 A4；未勾选时处理当前大图页（原页保留）"/>
+                                    <MenuItem Header="户口本（143×210mm）"
+                                              Command="{Binding ComposeHouseholdRegisterCommand}"
+                                              ToolTip="按展开两页规格缩放并居中放回 A4；未勾选时处理当前大图页（原页保留）"/>
+                                </MenuItem>
+                                <Separator/>
+                                <MenuItem Header="导出勾选页为新 PDF…"
+                                          Click="OnExportMarkedPagesClick"
+                                          ToolTip="把勾选的页另存为独立 PDF；未勾选时导出当前大图页，当前文档不变"/>
+                                <MenuItem Header="复制勾选页"
+                                          Command="{Binding CopyMarkedPagesCommand}"
+                                          ToolTip="把勾选的页复制到软件内剪贴板；未勾选时复制当前大图页，另一份 PDF 的 ⋯ 菜单里可粘贴"/>
+                                <MenuItem Header="粘贴复制的页"
+                                          Command="{Binding PastePagesCommand}"
+                                          ToolTip="把复制的页插到当前显示页之后"/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                     <Button Content="重新加载"
                             Style="{StaticResource SmallButton}"
                             Command="{Binding RefreshCommand}"
@@ -245,6 +281,11 @@
                                  IsIndeterminate="True"
                                  Foreground="{StaticResource AccentBrush}"
                                  Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}"/>
+                    <!-- 身份证拼版：识别 → 拼版 → 写盘，全程有可见进度 -->
+                    <ProgressBar Width="180" Height="6"
+                                 IsIndeterminate="True"
+                                 Foreground="{StaticResource AccentBrush}"
+                                 Visibility="{Binding IsComposingIdCards, Converter={StaticResource BoolToVis}}"/>
                     <TextBlock Text="{Binding StatusText}"
                                FontSize="13"
                                Foreground="White"

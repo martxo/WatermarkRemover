@@ -229,6 +229,37 @@ public class ImageComposeTests
     }
 
     [Fact]
+    public void A_single_id_side_still_produces_an_a4_sheet_in_its_own_half()
+    {
+        byte[] frontOnly = Page(1600, 1010, SKColors.Red);
+        byte[] sheet = ImagePageComposer.ComposeIdCardPage(frontOnly, null);
+
+        Assert.Equal((2480, 3508), Decode(sheet));
+        Assert.True(IsReddish(PixelAt(sheet, 1240, 877)), "front card missing");
+        Assert.True(IsWhite(PixelAt(sheet, 1240, 2631)), "missing back must stay blank");
+
+        byte[] backOnly = ImagePageComposer.ComposeIdCardPage(
+            null, Page(1600, 1010, SKColors.Blue));
+        Assert.True(IsWhite(PixelAt(backOnly, 1240, 877)), "missing front must stay blank");
+        Assert.True(IsBlueish(PixelAt(backOnly, 1240, 2631)), "back card missing");
+    }
+
+    [Fact]
+    public void ComposeAtSize_places_the_document_at_real_millimetres_centred_on_a4()
+    {
+        // 1400×1000 landscape photo; the 128×188 mm portrait preset must turn it upright and
+        // print its outline at the real size, centred on an unchanged A4 sheet.
+        byte[] sheet = ImagePageComposer.ComposeAtSize(Page(1400, 1000, SKColors.Red), 128, 188);
+
+        Assert.Equal((2480, 3508), Decode(sheet));
+        Assert.True(IsReddish(PixelAt(sheet, 1240, 1754)), "document centre missing");
+        Assert.True(IsReddish(PixelAt(sheet, 1000, 800)), "document body missing");
+        Assert.True(IsWhite(PixelAt(sheet, 400, 1754)), "left margin must stay blank");
+        Assert.True(IsWhite(PixelAt(sheet, 2000, 1754)), "right margin must stay blank");
+        Assert.True(IsWhite(PixelAt(sheet, 1240, 500)), "top margin must stay blank");
+    }
+
+    [Fact]
     public void Suggest_picks_the_id_template_for_two_card_shaped_images()
     {
         Assert.Equal(ComposeLayoutCatalog.IdCardA4,

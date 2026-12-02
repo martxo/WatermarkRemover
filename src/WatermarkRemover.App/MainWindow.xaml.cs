@@ -921,6 +921,59 @@ public partial class MainWindow : Window
     }
 
     /// <summary>First step of the account flow: clicking the user entry toggles the menu.</summary>
+    /// <summary>行内缩略图右侧的 ⋯ 菜单：命令绑定需要行的 DataContext（ContextMenu 不在
+    /// 可视树里，不会自动继承）。</summary>
+    private void OnPdfPageMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.DataContext = button.DataContext;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        // 剪贴板是跨文件共享的：打开菜单时重新询问“粘贴”是否可用。
+        CommandManager.InvalidateRequerySuggested();
+        menu.IsOpen = true;
+    }
+
+    /// <summary>行内 ⋯ → 导出勾选页：另存为一个独立 PDF。</summary>
+    private async void OnStripExportPagesClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { DataContext: FileJobViewModel job } ||
+            job.Strip is not { } strip)
+        {
+            return;
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "导出勾选页",
+            Filter = "PDF 文件|*.pdf",
+            FileName = Path.GetFileNameWithoutExtension(strip.FilePath) + "_勾选页.pdf",
+            InitialDirectory = Path.GetDirectoryName(strip.FilePath),
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            await strip.ExportMarkedPagesAsync(dialog.FileName);
+        }
+    }
+
+    /// <summary>缩略图右侧的 ＋：选一个 PDF，插到最后一页之后。</summary>
+    private void OnInsertPdfAtEndClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: FileJobViewModel job } ||
+            job.Strip is not { } strip)
+        {
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "插入 PDF 文件",
+            Filter = "PDF 文件|*.pdf",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog() == true) strip.InsertFileAtEnd(dialog.FileName);
+    }
+
     private void OnUserEntryClick(object sender, RoutedEventArgs e) =>
         UserMenuPopup.IsOpen = !UserMenuPopup.IsOpen;
 
